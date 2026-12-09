@@ -1,0 +1,55 @@
+name: gps_tracker
+description: Suivi GPS multiplateforme â€” carte, trajets, export GPX, 100% local.
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ">=3.7.0 <4.0.0"
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.5.1
+  geolocator: ^12.0.0
+  drift: ^2.35.0
+  drift_flutter: ^0.3.1
+  share_plus: ^13.3.0
+  intl: ^0.19.0
+  http: ^1.2.0
+  google_polyline_algorithm: ^3.1.0
+  flutter_tts: ^4.2.0
+  fl_chart: ^1.0.0
+  maplibre_gl: ^0.27.1
+  wakelock_plus: ^1.8.0
+  # Vue live-map embarquee (Android/iOS) + ouverture navigateur (web/desktop).
+  webview_flutter: ^4.7.0
+  url_launcher: ^6.3.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  build_runner: ^2.4.11
+  drift_dev: ^2.35.0
+  flutter_lints: ^4.0.0
+  # Fabrique une base au schéma v1 dans test/migration_test.dart, pour
+  # prouver que la montée de schéma n'écrase pas les données existantes.
+  sqlite3: ^3.5.2
+
+flutter:
+  uses-material-design: true
+  assets:
+    # Radars / zones de danger. Vide par défaut ; à remplacer par le jeu
+    # officiel data.gouv.fr pour activer les alertes.
+    - assets/radars.csv
+    # Radars du monde entier (OpenStreetMap, ODbL). Embarqué pour un affichage
+    # immédiat et hors-ligne — régénéré hors-ligne, jamais à l'exécution.
+    - assets/world_radars.csv
+    # Sprites de véhicules (Kenney « Racing Pack », CC0 — libre, usage
+    # commercial, sans attribution). Vrais designs top-down.
+    - assets/vehicles/
+    # Rendus 3D pré-calculés des véhicules (Kenney « Car Kit », CC0) : images
+    # vue 3/4 avec ombre, bakées hors-ligne. Pas de moteur 3D à l'exécution.
+    - assets/vehicles3d_png/
+    # Mêmes véhicules en vue DE DESSUS (par couleur) pour le marqueur de la
+    # carte : orientés nord, tournés au cap.
+    - assets/vehicles3d_top/

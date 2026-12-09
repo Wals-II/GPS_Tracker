@@ -1,0 +1,85 @@
+BACKEND — PLAN (à faire plus tard)
+==================================
+
+Choix : Supabase (gratuit pour démarrer). Tout-en-un : Postgres + Auth +
+Realtime + Storage + Edge Functions. Limites gratuites ~500 Mo DB / ~50k
+utilisateurs actifs/mois ; au-delà (vers 1M) ça devient payant — assumé pour
+le lancement. Marche sur Android (Samsung inclus), iOS et web via le paquet
+`supabase_flutter` (un seul code).
+
+CE QU'IL FAUT DE L'UTILISATEUR POUR CÂBLER
+- Créer un projet sur supabase.com.
+- Fournir : URL du projet + clé "anon" (publique, sans risque).
+
+À CÂBLER (manques pour une app complète)
+1. Identité SANS inscription
+   - Auth anonyme Supabase (UID auto au 1er lancement).
+   - Liable plus tard à Google / Apple pour rendre le compte permanent et
+     cross-appareil, toujours sans écran d'inscription.
+
+2. Alertes communautaires partagées (remplace les repères 100% locaux)
+   - Table `markers` : id, auteur (uid), type, lat, lon, created_at,
+     confirms, denies, last_seen_at, actif.
+   - Realtime : chaque client voit apparaître/disparaître les alertes en direct.
+   - Confirmer / infirmer par d'AUTRES utilisateurs.
+
+3. Points gagnés — règle anti-faux (IMPORTANT)
+   - Répondre à une alerte ("toujours là"/"non") = +points au répondant
+     (déjà le cas en local).
+   - AJOUTER une alerte ne rapporte RIEN tout de suite.
+   - L'auteur gagne des points UNIQUEMENT quand d'AUTRES utilisateurs
+     confirment que son alerte est "toujours là". Empêche de farmer en posant
+     de fausses alertes. (Règle appliquée côté serveur, pas côté client, sinon
+     contournable.)
+
+4. Porte-monnaie + skins durables
+   - Tables `wallet` (uid, points, gems) et `owned_skins` (uid, skin_id).
+   - Synchro à l'UID : survit à la réinstallation et au changement de tel.
+   - RLS (Row Level Security) : un utilisateur ne lit/écrit que ses lignes.
+
+5. Validation des achats réels (IAP)
+   - Edge Function : reçoit le reçu Google Play / App Store, le vérifie auprès
+     du store, puis écrit l'entitlement dans `owned_skins`. Ne JAMAIS croire le
+     client sur parole pour un achat.
+
+6. Anti-triche points
+   - Écritures de points via Edge Functions / RPC seulement (pas d'UPDATE
+     direct du solde par le client). Quotas (ex. nb de votes/heure).
+
+SCORE DE FRAUDE / RÉPUTATION PAR DEVICE (anti-perturbation des alertes)
+  But : neutraliser les users qui posent de fausses alertes ou votent à
+  l'envers (démentir le vrai, confirmer le faux).
+  OBLIGATOIREMENT côté serveur (un score client est contournable).
+  - Porteur : l'UID anonyme. Score neutre-bas au départ.
+  - Montées/descentes :
+    * ton alerte confirmée par d'autres -> +, démentie comme fausse -> -.
+    * tes votes qui collent au consensus final -> +, systématiquement contre -> -.
+  - Pondération : chaque vote/alerte pèse selon le score du votant. Score bas =
+    poids quasi nul -> les trolls ne pèsent rien. Consensus = somme PONDÉRÉE.
+  - Anti-triche :
+    * Géo-plausibilité : un vote ne compte que si le device était vraiment près
+      de l'alerte récemment (anti-trolling à distance).
+    * Rate limits par device.
+    * Shadowban : reports d'un fraudeur acceptés mais non affichés/pondérés
+      (il ignore qu'il est neutralisé).
+    * Attestation device (Play Integrity / App Attest) contre les faux comptes
+      (Sybil = le point faible de l'anon auth).
+    * Décroissance du score dans le temps.
+  - Implémentation : Edge Functions / RPC (jamais d'UPDATE direct du score par
+    le client) ; table reputation(uid, score, updated_at) ; recalcul à la
+    résolution d'une alerte.
+
+BONUS QU'ON POURRA AJOUTER
+- Classement / ligues, défis quotidiens.
+- "X conducteurs autour", partage d'ETA à des proches.
+- Modération : auto-masquage d'une alerte trop infirmée.
+- Skins saisonniers / événementiels poussés depuis le serveur.
+
+ORDRE DE CÂBLAGE SUGGÉRÉ
+  Phase 1 : auth anonyme + sync wallet/owned_skins.
+  Phase 2 : markers communautaires Realtime + gain quand d'autres confirment.
+  Phase 3 : validation IAP (Edge Function).
+
+NOTE PLATEFORMES
+  Aucune dépendance spécifique : le même code Flutter + supabase_flutter
+  couvre Samsung, Apple et web. Rien à dédoubler.

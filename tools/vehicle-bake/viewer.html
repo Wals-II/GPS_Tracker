@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:transparent}model-viewer{width:384px;height:384px;background:transparent;--poster-color:transparent}</style>
+<script src="mv.js"></script></head>
+<body>
+<model-viewer id="mv" camera-orbit="25deg 62deg 115%" field-of-view="30deg"
+  shadow-intensity="1" shadow-softness="0.8" exposure="1.1"
+  disable-zoom interaction-prompt="none" camera-controls="false"></model-viewer>
+<script>
+  const p = new URLSearchParams(location.search);
+  const mv = document.getElementById('mv');
+  mv.src = p.get('src');
+</script></body></html>

@@ -1,0 +1,144 @@
+===============================================================================
+ COMMENT MARCHE UN GPS — et comment en faire un qui MARCHE dans une app
+ Doc de cours appliqué à GPStracker (Flutter). Kelzoon, 11 sept. 2026.
+===============================================================================
+
+------------------------------------------------------------------------------
+0. LE MALENTENDU DE DÉPART
+------------------------------------------------------------------------------
+Une app ne "calcule" PAS la position. L'OS (Android/iOS) fusionne toutes les
+sources et te donne un point + une incertitude. Ton boulot = DEMANDER la
+bonne précision, RÉAGIR à l'incertitude, et GÉRER les cas dégradés. Tout le
+reste (trilatération, Kalman) est déjà fait par l'OS. Waze lui-même ne
+recalcule pas les satellites : il lit LocationManager et affine en natif.
+
+------------------------------------------------------------------------------
+1. GNSS — LA MESURE PAR SATELLITE
+------------------------------------------------------------------------------
+GNSS = famille : GPS (US), GLONASS (RU), Galileo (EU), BeiDou (CN). Un
+téléphone moderne écoute plusieurs constellations à la fois.
+Principe : chaque satellite émet l'heure (horloge atomique) + sa position.
+Le récepteur mesure le temps de vol du signal => distance à ce satellite
+(pseudo-distance). Avec >= 4 satellites : 3 pour x,y,z + 1 pour corriger
+l'horloge du récepteur (qui n'est pas atomique). Intersection de sphères =
+ta position. C'est une MESURE, pas une déduction.
+Précision réaliste (68 %) :
+  ciel dégagé      3-10 m
+  rue encaissée    15-50 m (signaux réfléchis = "multipath")
+  tunnel/intérieur  perdu (le signal ne traverse pas)
+TTFF (Time To First Fix) : à froid, le récepteur doit télécharger l'almanach
+/éphémérides -> 30 s+. Les données XTRA/A-GPS (via réseau) pré-chargent ça et
+coupent le TTFF à quelques secondes. (Waze appelle sendExtraCommand pour ça.)
+
+------------------------------------------------------------------------------
+2. LES AUTRES SOURCES (ce que l'OS fusionne)
+------------------------------------------------------------------------------
+  Wi-Fi positioning : compare les bornes Wi-Fi visibles à une base mondiale
+    (Google/Apple). DÉDUCTION, pas mesure. 15-50 m en ville/intérieur. Un
+    signal fort ne dit RIEN de la précision.
+  Cellulaire (2G-5G) : triangulation des antennes. 100 m - plusieurs km.
+    Fallback.
+  Capteurs inertiels (accéléro/gyro/magnéto) : "dead reckoning" — estime le
+    déplacement quand le GNSS lâche (tunnel). Dérive vite sans recalage.
+  Baromètre : altitude relative (étage d'un parking).
+=> "Fused Location" (Android) choisit/mélange selon la précision demandée et
+   le contexte. iOS = CoreLocation fait pareil.
+
+------------------------------------------------------------------------------
+3. CE QUE TU REÇOIS — ET CE QUI COMPTE
+------------------------------------------------------------------------------
+Un fix = { lat, lon, accuracy(m, rayon 68%), altitude, speed, heading/bearing,
+           timestamp }.
+Règles d'or :
+  - accuracy est LE champ décisif. Un point à ±200 m ne sait pas de quel côté
+    de la rue tu es : n'alerte pas, ne map-matche pas dessus. (Ton
+    ProximityWatcher a déjà un gate maxAccuracyM=100 : correct.)
+  - speed et heading peuvent être null (à l'arrêt, sur desktop, au 1er fix).
+    Fallback heading = cap calculé entre deux fixes successifs. (Ton
+    _aimCamera le fait déjà via _bearingMinSpeedMps.)
+  - timestamp : jette les fixes vieux/hors-ordre.
+
+------------------------------------------------------------------------------
+4. POURQUOI "ÇA MARCHE PAS CHEZ TOI" (diagnostic de TON setup)
+------------------------------------------------------------------------------
+Machine de dev = Ryzen/RTX portable SANS puce GNSS. Seule source = Wi-Fi.
+Conséquences MESURÉES (RECHERCHE §5) :
+  - position ±30-300 m, BIAIS SYSTÉMATIQUE (les ±202 m que tu as vus).
+  - immobile : speed=0, heading=null en permanence.
+=> La caméra nav s'arme mais : pas de mouvement, cap figé, ratio vitesse=0
+   (donc tilt=45° "ville", jamais 55°), la carte ne "vole" pas. Ce n'est PAS
+   un bug de code — c'est l'absence de mouvement réel à afficher.
+De plus : maplibre_gl 0.27.1 ne supporte PAS Windows (RECHERCHE §1). Si tu
+testes la vue 3D sous Windows, la surface carte n'existe simplement pas.
+
+CONCLUSION : ton code caméra (un animateCamera par fix, durée=période, cap
+chemin-court, zoom/tilt selon vitesse, ancrage bas) EST le pattern pro. Il lui
+manque juste du MOUVEMENT RÉEL et une plateforme qui rend la carte.
+
+------------------------------------------------------------------------------
+5. COMMENT LES PROS TESTENT/FONT LA VUE NAV
+------------------------------------------------------------------------------
+Ils ne testent jamais une vue nav sur un desktop immobile. Ils rejouent un
+TRAJET en mouvement sur une cible qui rend la carte :
+  A. Android (émulateur ou vrai tel) + injection de position :
+       adb emu geo fix <lon> <lat>        (un point)
+       -> en boucle sur une polyligne = déplacement. speed/heading se
+          déduisent, la caméra suit, s'incline, zoome. Extended Controls
+          d'Android Studio a un "Route playback" (GPX/points) intégré.
+  B. Mode démo intégré : tu as déjà FakeLocationService (demoRoute()) et
+     demoModeProvider (providers.dart). Il rejoue une trace : la caméra nav
+     doit s'animer même sans GPS réel. C'est TON banc d'essai natif.
+  C. Web (flutter run -d chrome) : maplibre_gl rend, mais geoloc navigateur
+     immobile/dégradée -> combine avec le mode démo.
+Pattern caméra pro (que tu as déjà) :
+  - 1 mise à jour caméra par FIX (pas par frame) ; le moteur interpole.
+  - cible = position du véhicule ; PADDING haut ~40 % pour dégager l'avant.
+  - bearing = cap lissé (chemin angulaire court) ; tilt 45-60° ; zoom qui
+    baisse avec la vitesse (regarder plus loin vite).
+  - re-centrage auto après un geste (tu as _autoRecenter 8 s).
+
+------------------------------------------------------------------------------
+6. BATTERIE (le piège qui tue les apps GPS)
+------------------------------------------------------------------------------
+GNSS haute fréquence vide une batterie en ~3 h. Régler la cadence au contexte :
+  - à l'arrêt : polling rare / distanceFilter élevé.
+  - en nav active : haute fréquence, mais UNIQUEMENT pendant la session, via
+    un Foreground Service type "location", détruit à la fin (pattern Waze :
+    WazeAppService, FGS location, teardown avec la task).
+Ne PAS faire du 0L/0f always-on (ce que Waze fait EN NAV seulement).
+
+------------------------------------------------------------------------------
+7. PERMISSIONS (sinon zéro fix)
+------------------------------------------------------------------------------
+  Android : ACCESS_FINE_LOCATION (+ COARSE). Background =
+    ACCESS_BACKGROUND_LOCATION demandé SÉPARÉMENT, APRÈS le foreground, avec
+    un écran d'explication (sinon refus/rejet Play). FOREGROUND_SERVICE +
+    FOREGROUND_SERVICE_LOCATION. POST_NOTIFICATIONS pour la notif FGS.
+  iOS : NSLocationWhenInUseUsageDescription puis
+    NSLocationAlwaysAndWhenInUseUsageDescription ; justifier à l'écran.
+  Dégradation : permission refusée / GPS off / réseau absent / précision
+    faible = chaque cas a un état UI défini. (Déjà dans ton cahier des charges.)
+
+------------------------------------------------------------------------------
+8. CE QU'UNE APP TIERCE NE PEUT PAS FAIRE
+------------------------------------------------------------------------------
+  - Lire les pseudo-distances brutes par satellite : Android expose
+    GnssMeasurement (avancé, pas tous les tel) ; iOS ne l'expose pas.
+  - Messagerie satellite (SOS Apple, Snapdragon Satellite) : pas d'API tierce.
+  - Améliorer le hardware : pas de GNSS = pas de miracle logiciel. Seul
+    vrai levier sur desktop = récepteur GPS USB/Bluetooth externe.
+
+------------------------------------------------------------------------------
+9. CHECKLIST "GPS FONCTIONNEL" POUR GPSTRACKER
+------------------------------------------------------------------------------
+  [ ] Tester la nav sur ANDROID (émulateur dispo) avec route playback, PAS
+      sur desktop immobile.
+  [ ] Vue 3D : rester sur maplibre_gl côté Android/Web ; pour Windows, soit
+      accepter pas de 3D, soit paquet maplibre (josxha, WebView, Windows=oui).
+  [ ] Utiliser le mode démo (FakeLocationService) comme banc d'essai caméra.
+  [ ] LocationAccuracy.best en nav ; distanceFilter adaptatif sinon.
+  [ ] Gate sur accuracy avant toute alerte/map-matching (déjà fait).
+  [ ] FGS location en nav, teardown à la fin.
+  [ ] Écran d'explication avant background permission.
+  [ ] Chaque état dégradé a un rendu UI.
+===============================================================================

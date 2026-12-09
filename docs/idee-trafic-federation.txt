@@ -1,0 +1,52 @@
+IDÉE — TRAFIC GRATUIT PAR MISE EN COMMUN DE DONNÉES SONDE (à faire plus tard)
+============================================================================
+
+Problème : le trafic temps réel n'est pas gratuit (Valhalla/OSRM publics = 0
+trafic ; TomTom/HERE/Google = payant à l'échelle). Waze/Google l'ont grâce à
+leur immense flotte d'utilisateurs qui remonte sa vitesse en continu.
+
+Idée de l'utilisateur : proposer SON API à d'autres apps GPS (concurrents /
+indés), de sorte que, grâce à leurs utilisateurs aussi, on sache où il y a du
+trafic — et le partager en retour.
+
+VERDICT : pertinent. C'est le modèle "probe data exchange" — exactement ce que
+revendent TomTom/HERE (ils achètent des sondes à des flottes/constructeurs).
+Pour nous, gratuit, c'est la seule voie à terme pour un trafic maison.
+
+COMMENT ÇA MARCHE
+- Chaque app partenaire envoie des "sondes" anonymisées : lat, lon, vitesse,
+  cap, horodatage (PAS d'identifiant utilisateur stable).
+- Côté serveur : map-matching (rattacher chaque sonde au segment de route OSM),
+  agrégation (vitesse médiane par segment sur une fenêtre glissante de quelques
+  minutes), calcul d'un niveau de congestion par segment.
+- On re-sert à tous : vitesses/bouchons par segment (tuiles ou API), incidents.
+
+CE QU'IL FAUT
+1. Backend d'agrégation : ingestion haute fréquence (beaucoup de points/s),
+   map-matching, stockage par segment, fenêtres temporelles. Plus lourd que le
+   simple CRUD communautaire (Supabase suffit pour démarrer petit ; à l'échelle,
+   une base time-series / un moteur dédié).
+2. Partenaires : d'autres apps acceptant d'envoyer leurs sondes. Réalisable
+   entre petits acteurs (bénéfice mutuel) ; les gros (Waze/Google) ne
+   partageront pas. Prévoir réciprocité (donnant-donnant) ou rémunération.
+3. Volume : inutile tant qu'il y a peu de sondes. Effet de réseau — utile à
+   partir d'une certaine densité par zone.
+4. RGPD / vie privée (CRITIQUE) :
+   - Consentement explicite des utilisateurs de chaque app.
+   - Anonymisation forte : pas d'ID stable, tronquer les débuts/fins de trajet
+     (le domicile/travail ne doivent pas être ré-identifiables), agréger assez
+     pour qu'aucune sonde individuelle ne ressorte.
+   - Contrats de traitement de données (DPA) entre partenaires.
+   - Minimisation : ne garder que l'agrégat par segment, pas les traces brutes.
+
+ÉTAPES SUGGÉRÉES
+  Phase 1 : nos propres utilisateurs d'abord (flotte interne) via le backend
+            Supabase — remonter vitesse par segment, colorer les bouchons quand
+            la densité locale le permet.
+  Phase 2 : ouvrir une API d'ingestion de sondes + une API de restitution
+            (congestion par segment), documentées, avec clés partenaires.
+  Phase 3 : accords de réciprocité avec d'autres apps ; montée en volume.
+
+EN ATTENDANT : utiliser TomTom (free tier) comme source trafic, derrière une
+abstraction TrafficService — pour pouvoir basculer vers la flotte maison /
+l'échange de sondes sans tout réécrire.
